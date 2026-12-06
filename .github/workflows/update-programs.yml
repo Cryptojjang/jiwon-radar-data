@@ -1,0 +1,49 @@
+# 지원사업 레이더 - 기업마당 지원사업 자동 갱신 (매일 07:20, 13:20 KST)
+# data/programs.json 을 웹(https://jiwon-radar.pages.dev)이 읽고, 새 에너지·제조 공고는 텔레그램 채널로 알린다.
+name: 지원사업 자동 갱신
+
+on:
+  schedule:
+    - cron: "20 22 * * *"  # 07:20 KST
+    - cron: "20 4 * * *"   # 13:20 KST
+  workflow_dispatch: {}
+
+permissions:
+  contents: write
+
+concurrency:
+  group: update-programs
+  cancel-in-progress: false
+
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: 공고 수집
+        env:
+          BIZINFO_KEY: ${{ secrets.BIZINFO_KEY }}
+        run: |
+          pip install --quiet requests
+          python scripts/build_programs.py data/programs.json
+      - name: 텔레그램 알림
+        continue-on-error: true
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+        run: python scripts/notify.py data/programs.json
+      - name: 저장
+        run: |
+          git add -N data/notified.json 2>/dev/null || true
+          if git diff --quiet -- data/programs.json data/notified.json; then echo "변경 없음"; exit 0; fi
+          git config user.name "jiwon-radar-bot"
+          git config user.email "jiwon-radar-bot@users.noreply.github.com"
+          git add data/programs.json
+          if [ -f data/notified.json ]; then git add data/notified.json; fi
+          git commit -m "지원사업 갱신 $(TZ=Asia/Seoul date '+%Y-%m-%d %H:%M')"
+          git pull --rebase --quiet || true
+          git push
