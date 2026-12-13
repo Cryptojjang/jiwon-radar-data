@@ -18,6 +18,8 @@ import requests
 
 KST = timezone(timedelta(hours=9))
 SITE = "https://jiwon-radar.pages.dev"
+HUB = "https://gov-support-hub-kr.vercel.app/?src=tg_radar"
+ALIMI = "https://jiwon-alimi.pages.dev/?src=tg_radar"
 
 
 def send(tok, chat, text):
@@ -66,6 +68,7 @@ def main():
             (x.get("summary") or "")[:160],
             f"원문 {x.get('url')}",
             f"전체 목록·지역별 보기 {SITE}",
+            f"전 분야 지원사업 모아보기 {HUB}",
         ])
         if send(tok, chat, msg):
             sent += 1
@@ -79,7 +82,7 @@ def main():
         lines = [f"[지원사업 레이더 주간] {md(today)} 에너지·제조 중소기업", f"진행 중 관련 공고 {len(rel)}건", "", f"■ 이번 주 마감 {len(soon)}건"]
         lines += [f"- {x['name']} ({md(x['end'])})" for x in soon] or ["- 없음"]
         lines += ["", "■ 관련도 상위"] + [f"- {x['name']} ({x.get('region')})" for x in top]
-        lines += ["", f"지역·분야별로 보기 {SITE}", "신청서 작성 도움이 필요하면 사이트의 '신청 도움 요청'으로 문의하세요."]
+        lines += ["", f"지역·분야별로 보기 {SITE}", f"전 분야 정부지원사업 전체 모아보기 {HUB}", f"내 조건 맞춤 공고 매일 아침 무료 알림 {ALIMI}"]
         if send(tok, chat, "\n".join(lines)):
             sent += 1
         st["weekly"] = week
