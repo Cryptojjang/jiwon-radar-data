@@ -11,6 +11,7 @@ import json
 import os
 import re
 import sys
+import time
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
@@ -57,13 +58,41 @@ def period(s: str | None) -> tuple[str | None, str | None]:
     return ds[0], ds[-1] if len(ds) > 1 else None
 
 
+def fetch_rows(key: str, tries: int = 3) -> list:
+    last: Exception | None = None
+    for i in range(tries):
+        try:
+            r = requests.get(API, params={"crtfcKey": key, "dataType": "json", "searchCnt": "0"}, timeout=(20, 90))
+            r.raise_for_status()
+            return r.json().get("jsonArray") or []
+        except Exception as e:  # noqa: BLE001
+            last = e
+            print(f"기업마당 접속 재시도 {i + 1}/{tries}: {type(e).__name__}", file=sys.stderr)
+            time.sleep(20 * (i + 1))
+    raise last  # type: ignore[misc]
+
+
+def recent_enough(path: Path, hours: int = 36) -> bool:
+    """기존 자료가 36시간 안에 갱신됐으면 이번 실패는 넘긴다. 더 오래되면 실패로 알린다. (2026-12-14)"""
+    try:
+        t = datetime.strptime(json.loads(path.read_text(encoding="utf-8"))["updatedAt"], "%Y-%m-%d %H:%M").replace(tzinfo=KST)
+        return datetime.now(KST) - t < timedelta(hours=hours)
+    except Exception:  # noqa: BLE001
+        return False
+
+
 def main() -> None:
     key = os.environ.get("BIZINFO_KEY")
     if not key:
         sys.exit("BIZINFO_KEY 없음")
-    r = requests.get(API, params={"crtfcKey": key, "dataType": "json", "searchCnt": "0"}, timeout=60)
-    r.raise_for_status()
-    rows = r.json().get("jsonArray") or []
+    out_path = Path(sys.argv[1] if len(sys.argv) > 1 else "data/programs.json")
+    try:
+        rows = fetch_rows(key)
+    except Exception as e:  # 기업마당이 잠깐 안 열릴 때
+        if recent_enough(out_path):
+            print(f"::warning::기업마당 접속 실패, 기존 자료 유지 ({type(e).__name__})")
+            return
+        raise
     today = datetime.now(KST).strftime("%Y-%m-%d")
     out = []
     for it in rows:
@@ -93,7 +122,7 @@ def main() -> None:
         })
     out.sort(key=lambda x: (-x["score"], x["end"] or "9999"))
     data = {"updatedAt": datetime.now(KST).strftime("%Y-%m-%d %H:%M"), "source": "기업마당(bizinfo.go.kr) 지원사업정보 API", "count": len(out), "items": out}
-    path = Path(sys.argv[1] if len(sys.argv) > 1 else "data/programs.json")
+    path = out_path
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps(data, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
     energy = sum(1 for x in out if x["score"] >= 3)
